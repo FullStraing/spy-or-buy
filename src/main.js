@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js'
 import { createGame, decide, startNextDay, useLobby } from './game/state.js'
 import { seedFromString } from './game/rng.js'
-import { buildShareText, dailyNumber, dailySeed, rankFor } from './game/scoring.js'
+import { buildShareText, dailyNumber, dailySeed, rankFor, recordDailyResult } from './game/scoring.js'
 import { detectLang, t, tx } from './i18n/index.js'
 import { loadPrefs, savePrefs, shareText, vibrate } from './ui/platform.js'
 import { renderMenu } from './ui/menu.js'
@@ -12,7 +12,7 @@ import { renderDayEnd, renderGameOver } from './ui/results.js'
 const root = document.getElementById('app')
 const prefs = loadPrefs(CONFIG.storageKey)
 const todaySeed = () => dailySeed(new Date())
-const storedDaily = () => loadPrefs(CONFIG.storageKey).daily?.[todaySeed()] ?? null
+const storedDaily = (dateKey = todaySeed()) => loadPrefs(CONFIG.storageKey).daily?.[dateKey] ?? null
 
 let app = Object.freeze({
   screen: 'menu',
@@ -20,6 +20,7 @@ let app = Object.freeze({
   dailyNo: dailyNumber(new Date()),
   dailyResult: storedDaily(),
   mode: null,
+  dailyDate: null,
   game: null,
   feedback: null,
   shareStatus: null,
@@ -48,18 +49,25 @@ function render() {
 
 function startGame(mode) {
   // Recompute the date on every start so a tab left open past midnight gets the new case.
-  const seed = mode === 'daily' ? seedFromString(todaySeed()) : seedFromString(`free-${Date.now()}-${Math.random()}`)
-  setApp({ mode, dailyNo: dailyNumber(new Date()), game: createGame({ seed }), screen: 'game', feedback: null, shareStatus: null })
+  // The date is captured here: a game that runs past midnight still belongs
+  // to the case it started, not to the new day.
+  const now = new Date()
+  const dailyDate = mode === 'daily' ? dailySeed(now) : null
+  const seed = dailyDate ? seedFromString(dailyDate) : seedFromString(`free-${Date.now()}-${Math.random()}`)
+  setApp({ mode, dailyDate, dailyNo: dailyNumber(now), game: createGame({ seed }), screen: 'game', feedback: null, shareStatus: null })
 }
 
 /** Wordle rules: only the FIRST daily attempt is recorded (and shown in the menu). */
 function saveDailyResult(game) {
-  if (app.mode !== 'daily') return null
-  const existing = storedDaily()
-  if (existing) return existing
-  const result = { score: game.score, status: game.status }
-  persist({ daily: { [todaySeed()]: result } })
-  return result
+  if (app.mode !== 'daily' || !app.dailyDate) return null
+  const { daily, recorded } = recordDailyResult(loadPrefs(CONFIG.storageKey).daily, app.dailyDate, {
+    score: game.score,
+    status: game.status,
+  })
+  persist({ daily })
+  // The menu badge is for today's case; a game finished after midnight
+  // records yesterday's case and must not pose as today's result.
+  return app.dailyDate === todaySeed() ? recorded : storedDaily()
 }
 
 function continueAfterFeedback() {

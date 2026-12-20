@@ -8,6 +8,7 @@ import {
   pickHeadline,
   daySummary,
   buildShareText,
+  recordDailyResult,
 } from '../src/game/scoring.js'
 import { RANKS } from '../src/data/ranks.js'
 
@@ -90,5 +91,39 @@ describe('buildShareText', () => {
     expect(out).toContain('🟩🟥\n🟪')
     expect(out).toContain('Score 1234')
     expect(out).toContain('https://x.test/')
+  })
+})
+
+describe('recordDailyResult', () => {
+  it('records the first attempt and preserves other days', () => {
+    const before = { 'daily-2026-12-18': { score: 10, status: 'lost' } }
+    const { daily, recorded } = recordDailyResult(before, 'daily-2026-12-19', {
+      score: 500,
+      status: 'won',
+    })
+    expect(recorded).toEqual({ score: 500, status: 'won' })
+    expect(daily['daily-2026-12-18']).toEqual({ score: 10, status: 'lost' })
+    expect(daily['daily-2026-12-19']).toEqual({ score: 500, status: 'won' })
+  })
+
+  it('keeps the first attempt on a replay', () => {
+    const before = { 'daily-2026-12-19': { score: 10, status: 'lost' } }
+    const { daily, recorded } = recordDailyResult(before, 'daily-2026-12-19', {
+      score: 9999,
+      status: 'won',
+    })
+    expect(recorded).toEqual({ score: 10, status: 'lost' })
+    expect(daily).toBe(before)
+  })
+
+  it('tolerates a corrupted stored value', () => {
+    for (const bad of [null, undefined, 'nope', 42, []]) {
+      const { daily, recorded } = recordDailyResult(bad, 'daily-2026-12-19', {
+        score: 1,
+        status: 'won',
+      })
+      expect(recorded.score).toBe(1)
+      expect(daily['daily-2026-12-19'].score).toBe(1)
+    }
   })
 })

@@ -62,3 +62,14 @@ function emojiGrid(history) {
 export function buildShareText({ state, t, label, url, rankTitle = '' }) {
   return [label, emojiGrid(state.history), t('shareScore', { score: state.score, rank: rankTitle }), url].join('\n')
 }
+
+/**
+ * Wordle rules: only the FIRST attempt of a daily case is recorded.
+ * Returns the next `daily` map (other days preserved) and the result
+ * that stands for `dateKey` — the pre-existing one on a replay.
+ */
+export function recordDailyResult(daily, dateKey, result) {
+  const map = daily && typeof daily === 'object' && !Array.isArray(daily) ? daily : {}
+  if (map[dateKey]) return { daily: map, recorded: map[dateKey] }
+  return { daily: { ...map, [dateKey]: result }, recorded: result }
+}
